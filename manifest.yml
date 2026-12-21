@@ -1,0 +1,24 @@
+manifest_version: 2
+type: DCM_PROJECT
+default_target: DEV
+
+targets:
+  DEV:
+    project_name: DCM_TPCH.DEV_PROJECTS.SALES_PIPELINE
+    project_owner: DCM_TPCH_DEV
+    templating_config: DEV
+  PROD:
+    project_name: DCM_TPCH.PROD_PROJECTS.SALES_PIPELINE
+    project_owner: DCM_TPCH_CI
+    templating_config: PROD
+
+templating:
+  defaults:
+    database: DCM_TPCH
+    refresh_warehouse: DCM_TPCH_WH
+    mart_target_lag: "1 hour"
+  configurations:
+    DEV:
+      layer: DEV
+    PROD:
+      layer: PROD
