@@ -2,6 +2,10 @@
 
 A collection of PySpark notebooks and scripts covering Apache Spark fundamentals, DataFrame operations, transformations, aggregations, joins, and a TPCH analytics example.
 
+## Snowflake DCM project
+
+Build a TPC-H sales pipeline with native Snowflake dynamic tables and deploy model changes on GitHub merges. See the [pipeline, first deployment, and CI/CD guide](docs/snowflake-dcm.md).
+
 ## Topics
 
 - Big data and Apache Hadoop/Spark introduction

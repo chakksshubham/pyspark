@@ -1,0 +1,35 @@
+DEFINE DYNAMIC TABLE {{ database }}.{{ layer }}_INT.INT_ORDER_LINES
+    TARGET_LAG = DOWNSTREAM
+    WAREHOUSE = {{ refresh_warehouse }}
+    REFRESH_MODE = INCREMENTAL
+    INITIALIZE = ON_CREATE
+    COMMENT = 'Order line monetary measures, rounded to cents at line grain'
+AS
+WITH priced_lines AS (
+    SELECT ORDER_ID, LINE_NUMBER, QUANTITY, EXTENDED_PRICE,
+        ROUND(EXTENDED_PRICE * (1 - DISCOUNT_RATE), 2) AS NET_SALES,
+        TAX_RATE
+    FROM {{ database }}.{{ layer }}_STAGING.STG_LINEITEM
+)
+SELECT ORDER_ID, LINE_NUMBER, QUANTITY, EXTENDED_PRICE AS GROSS_SALES,
+    EXTENDED_PRICE - NET_SALES AS DISCOUNT_AMOUNT,
+    NET_SALES,
+    ROUND(NET_SALES * TAX_RATE, 2) AS TAX_AMOUNT
+FROM priced_lines;
+
+DEFINE DYNAMIC TABLE {{ database }}.{{ layer }}_INT.INT_ORDER_TOTALS
+    TARGET_LAG = DOWNSTREAM
+    WAREHOUSE = {{ refresh_warehouse }}
+    REFRESH_MODE = INCREMENTAL
+    INITIALIZE = ON_CREATE
+    COMMENT = 'Roll up line-level measures to one row per order before joining header data'
+AS
+SELECT ORDER_ID,
+    COUNT(*) AS LINE_COUNT,
+    SUM(QUANTITY) AS UNITS,
+    SUM(GROSS_SALES) AS GROSS_SALES,
+    SUM(DISCOUNT_AMOUNT) AS DISCOUNT_AMOUNT,
+    SUM(NET_SALES) AS NET_SALES,
+    SUM(TAX_AMOUNT) AS TAX_AMOUNT
+FROM {{ database }}.{{ layer }}_INT.INT_ORDER_LINES
+GROUP BY ORDER_ID;
