@@ -4,21 +4,27 @@ default_target: DEV
 
 targets:
   DEV:
-    project_name: DCM_TPCH.DEV_PROJECTS.SALES_PIPELINE
-    project_owner: DCM_TPCH_DEV
+    project_name: DBT_TESTER.SHUBHAM.TPCH_SALES_PIPELINE
+    project_owner: SYSADMIN
     templating_config: DEV
   PROD:
-    project_name: DCM_TPCH.PROD_PROJECTS.SALES_PIPELINE
+    project_name: PROD_BRONZE.SALES.TPCH_SALES_PIPELINE
     project_owner: DCM_TPCH_CI
     templating_config: PROD
 
 templating:
   defaults:
-    database: DCM_TPCH
-    refresh_warehouse: DCM_TPCH_WH
+    raw_schema: DCM_TPCH.RAW
+    refresh_warehouse: COMPUTE_WH
     mart_target_lag: "1 hour"
   configurations:
     DEV:
-      layer: DEV
+      bronze_schema: DBT_TESTER.SHUBHAM
+      silver_schema: DBT_TESTER.SHUBHAM
+      gold_schema: DBT_TESTER.SHUBHAM
+      mart_schema: DBT_TESTER.SHUBHAM
     PROD:
-      layer: PROD
+      bronze_schema: PROD_BRONZE.SALES
+      silver_schema: PROD_SILVER.SALES
+      gold_schema: PROD_GOLD.SALES
+      mart_schema: PROD_MART.SALES

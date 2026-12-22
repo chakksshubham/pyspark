@@ -1,0 +1,9 @@
+DEFINE DYNAMIC TABLE {{ bronze_schema }}.BRONZE_NATION
+    TARGET_LAG = DOWNSTREAM
+    WAREHOUSE = {{ refresh_warehouse }}
+    REFRESH_MODE = INCREMENTAL
+    INITIALIZE = ON_CREATE
+    COMMENT = 'Source-grain projection of TPC-H NATION'
+AS
+SELECT N_NATIONKEY, N_NAME
+FROM {{ raw_schema }}.NATION;

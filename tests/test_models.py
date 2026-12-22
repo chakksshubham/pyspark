@@ -13,7 +13,7 @@ DEFINITION = re.compile(
     r"^DEFINE DYNAMIC TABLE ([\w.]+)\s+(.*?)^AS\s+((?:SELECT|WITH)\b.*?);",
     re.MULTILINE | re.DOTALL,
 )
-LAYERS = ("staging", "int", "fact", "dim", "mart")
+LAYERS = ("bronze", "staging", "int", "fact", "dim", "mart")
 
 
 class SalesPipelineTest(unittest.TestCase):
@@ -24,12 +24,15 @@ class SalesPipelineTest(unittest.TestCase):
 
         for target in manifest["targets"].values():
             config = templating["configurations"][target["templating_config"]]
-            prefix = config["layer"]
-            with self.subTest(target=prefix), duckdb.connect() as db:
-                db.execute("ATTACH ':memory:' AS DCM_TPCH")
-                db.execute("CREATE SCHEMA DCM_TPCH.RAW")
-                for layer in LAYERS:
-                    db.execute(f"CREATE SCHEMA DCM_TPCH.{prefix}_{layer}")
+            variables = templating["defaults"] | config
+            with self.subTest(target=target["templating_config"]), duckdb.connect() as db:
+                schemas = set(variables[key] for key in (
+                    "raw_schema", "bronze_schema", "silver_schema", "gold_schema", "mart_schema"
+                ))
+                for database in sorted({schema.split(".")[0] for schema in schemas}):
+                    db.execute(f"ATTACH ':memory:' AS {database}")
+                for schema in sorted(schemas):
+                    db.execute(f"CREATE SCHEMA {schema}")
                 db.execute("""
                     CREATE TABLE DCM_TPCH.RAW.ORDERS AS SELECT * FROM (VALUES
                         (1, 10, ' O ', 121.34, DATE '1995-01-02'),
@@ -52,20 +55,28 @@ class SalesPipelineTest(unittest.TestCase):
                 model_count = 0
                 for layer in LAYERS:
                     for path in sorted((ROOT / "sources/definitions" / layer).glob("*.sql")):
-                        sql = jinja.from_string(path.read_text()).render(templating["defaults"] | config)
+                        sql = jinja.from_string(path.read_text()).render(variables)
                         definitions = DEFINITION.findall(sql)
                         self.assertEqual(len(definitions), sql.count("DEFINE DYNAMIC TABLE"), path)
                         for name, options, query in definitions:
                             self.assertIn("REFRESH_MODE = INCREMENTAL", options)
+                            self.assertIn("WAREHOUSE = COMPUTE_WH", options)
+                            placement = {
+                                "bronze": "bronze_schema", "staging": "silver_schema",
+                                "int": "silver_schema", "fact": "gold_schema",
+                                "dim": "gold_schema", "mart": "mart_schema",
+                            }
+                            self.assertTrue(name.startswith(variables[placement[layer]] + "."), name)
                             lag = "'1 hour'" if layer == "mart" else "DOWNSTREAM"
                             self.assertIn(f"TARGET_LAG = {lag}", options)
                             db.execute(f"CREATE VIEW {name} AS {query}")
                             model_count += 1
-                self.assertEqual(model_count, 9)
+                self.assertEqual(model_count, 13)
 
+                gold_schema = variables["gold_schema"]
                 facts = db.execute(f"""
                     SELECT ORDER_ID, ORDER_STATUS, HEADER_TOTAL, LINE_COUNT, NET_SALES
-                    FROM DCM_TPCH.{prefix}_FACT.FCT_ORDERS ORDER BY ORDER_ID
+                    FROM {gold_schema}.FCT_ORDERS ORDER BY ORDER_ID
                 """).fetchall()
                 self.assertEqual(facts, [
                     (1, "O", Decimal("121.34"), 2, Decimal("114.75")),
@@ -73,10 +84,11 @@ class SalesPipelineTest(unittest.TestCase):
                     (3, "F", Decimal("11.00"), 1, Decimal("10.00")),
                 ])
 
+                mart_schema = variables["mart_schema"]
                 mart = db.execute(f"""
                     SELECT ORDER_MONTH, MARKET_SEGMENT, NATION_NAME, ORDER_COUNT, LINE_COUNT,
                         DISCOUNT_AMOUNT, NET_SALES, TAX_AMOUNT
-                    FROM DCM_TPCH.{prefix}_MART.MART_MONTHLY_SALES ORDER BY ORDER_MONTH
+                    FROM {mart_schema}.MART_MONTHLY_SALES ORDER BY ORDER_MONTH
                 """).fetchall()
                 self.assertEqual(mart, [
                     (date(1995, 1, 1), "BUILDING", "CANADA", 2, 2,

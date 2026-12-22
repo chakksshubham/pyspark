@@ -1,39 +1,37 @@
 # TPC-H sales pipeline in Snowflake
 
-This demo uses Snowflake's shared `SNOWFLAKE_SAMPLE_DATA.TPCH_SF1` data. The ingestion script copies January 1995 orders, their line items and customers, and the nation reference table into `DCM_TPCH.RAW`. The local sources have change tracking enabled. The seed is static until someone changes the local raw data.
+The [raw load scripts](../ingestion/raw/) copy January 1995 orders, their line items and customers, and the nation lookup from `SNOWFLAKE_SAMPLE_DATA.TPCH_SF1` into `DCM_TPCH.RAW`. Each script loads one source table and enables change tracking. DEV and PROD share this demo source snapshot and use the existing `COMPUTE_WH`.
 
-| Folder | Model and grain | What it does |
-| --- | --- | --- |
-| [ingestion](../ingestion/) | ORDERS, LINEITEM, CUSTOMER, NATION | Take a small source snapshot and keep source column names |
-| [staging](../sources/definitions/staging/) | One dynamic table per source | Rename columns, assign types and clean strings while keeping the source grain |
-| [int](../sources/definitions/int/) | `INT_ORDER_LINES` at line grain and `INT_ORDER_TOTALS` at order grain | Calculate discounted sales and tax at line grain, then aggregate before joining to the order header |
-| [fact](../sources/definitions/fact/) | `FCT_ORDERS`, one row per order | Join order headers to line totals. An order header can arrive before its lines |
-| [dim](../sources/definitions/dim/) | `DIM_CUSTOMER`, one row per customer | Add customer segment and nation using Type 1 behavior |
-| [mart](../sources/definitions/mart/) | `MART_MONTHLY_SALES`, one row per month, segment and nation | Aggregate order counts, lines, units, gross sales, discounts, net sales and tax |
+| Layer | DEV | PROD | Grain and responsibility |
+| --- | --- | --- | --- |
+| Raw | `DCM_TPCH.RAW` | `DCM_TPCH.RAW` | Native copies that preserve source column names and grain |
+| [Bronze](../sources/definitions/bronze/) | `DBT_TESTER.SHUBHAM` | `PROD_BRONZE.SALES` | One source-aligned dynamic table per raw table |
+| [Staging](../sources/definitions/staging/) | `DBT_TESTER.SHUBHAM` | `PROD_SILVER.SALES` | One `STG_*.sql` per source to rename, type and clean fields |
+| [Intermediate](../sources/definitions/int/) | `DBT_TESTER.SHUBHAM` | `PROD_SILVER.SALES` | Calculate sales and tax per order line, then sum to one row per order |
+| [Fact](../sources/definitions/fact/) and [dimension](../sources/definitions/dim/) | `DBT_TESTER.SHUBHAM` | `PROD_GOLD.SALES` | One row per order in `FCT_ORDERS` and one current row per customer in `DIM_CUSTOMER` |
+| [Mart](../sources/definitions/mart/) | `DBT_TESTER.SHUBHAM` | `PROD_MART.SALES` | One row per month, segment and nation with order counts, units and sales |
 
-Each fact keeps the source header total as its own field. The mart uses the derived line measures. `NET_SALES` is the extended price after the line discount and before tax. Net sales are rounded at line grain, and tax is calculated from that rounded amount. If the customer's segment or nation changes, historical order totals move to the customer's current grouping on refresh.
+The fact retains the source order header total. The mart uses line measures. `NET_SALES` is the extended price after discount and before tax. Net sales are rounded per line. If the customer segment or nation changes, historical order totals move to the current group on refresh.
 
 ## First deployment
 
-1. In the Snowflake Git workspace, switch to the branch that contains this project. Run all statements in [01_setup.sql](../ingestion/01_setup.sql) as `ACCOUNTADMIN`, then run all statements in [02_load_tpch.sql](../ingestion/02_load_tpch.sql). The second script returns row counts for the four sources.
-2. To try DEV first, use the `DCM_TPCH_DEV` role and `DCM_TPCH_WH` warehouse. Have your Snowflake administrator assign you the role if it isn't in your role selector. Open [manifest.yml](../manifest.yml), select `DEV`, run **Plan**, review the nine dynamic tables, then choose **Deploy**. The first deployment creates the DEV DCM object if needed. If prompted to create it separately, create `DCM_TPCH.DEV_PROJECTS.SALES_PIPELINE` with the DEV role.
-3. In GitHub, open **Settings → Secrets and variables → Actions** and add the repository secret `SNOWFLAKE_ACCOUNT` with the Snowflake account identifier in `ORG-ACCOUNT` format. Obtain it from `SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME();` in Snowsight. The workflow's Snowflake service user uses GitHub OIDC and accepts an identity from this repository's `main` ref.
-4. Check that GitHub Actions is enabled, review the PR and merge into this repository's `main`. Open the **TPC-H sales DCM** workflow in **Actions** and review both jobs. The merge is the first PROD deployment. If you set up Snowflake after your first merge, rerun the workflow from `main`.
-5. Check the mart and the refresh configuration in Snowsight:
+1. In Snowsight, run all statements in [`ingestion/01_setup.sql`](../ingestion/01_setup.sql) as `ACCOUNTADMIN`. It creates the `DCM_TPCH` database and its `RAW` schema, sets up the schemas inside the existing layer databases, and provisions the scoped `DCM_TPCH_CI` role and GitHub service user if needed. It reuses `SYSADMIN` for DEV and `COMPUTE_WH` for both targets.
+2. Run [`orders.sql`](../ingestion/raw/orders.sql) first. Then run [`lineitem.sql`](../ingestion/raw/lineitem.sql), [`customer.sql`](../ingestion/raw/customer.sql) and [`nation.sql`](../ingestion/raw/nation.sql). The scripts preserve existing raw tables created by an earlier load. Complete all four loads before planning DCM.
+3. Open [`manifest.yml`](../manifest.yml) in Snowsight with `SYSADMIN` and `COMPUTE_WH`. Select **DEV**, run **Plan**, review the thirteen dynamic table definitions, then choose **Deploy**. If prompted, create `DBT_TESTER.SHUBHAM.TPCH_SALES_PIPELINE` as `SYSADMIN`.
+4. In GitHub, open **Settings → Secrets and variables → Actions**, verify Actions is enabled, and add the repository secret `SNOWFLAKE_ACCOUNT` in `ORG-ACCOUNT` format. Snowsight returns the value from `SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME();`. The deployment identity trusts this repo's `main` branch via GitHub OIDC.
+5. Merge the reviewed PR into `main` and check **TPC-H sales DCM** in GitHub Actions. You can also run the workflow manually from `main` after setup. Check the mart in Snowsight.
 
 ```sql
-SELECT * FROM DCM_TPCH.PROD_MART.MART_MONTHLY_SALES
+SELECT * FROM PROD_MART.SALES.MART_MONTHLY_SALES
 ORDER BY ORDER_MONTH, MARKET_SEGMENT, NATION_NAME;
 
-SHOW DYNAMIC TABLES IN DATABASE DCM_TPCH;
+SHOW DYNAMIC TABLES IN SCHEMA PROD_MART.SALES;
 ```
 
-Replace `PROD_MART` with `DEV_MART` to look at your DEV deployment. DEV and PROD have separate model schemas and DCM objects and share the demo source snapshot and an X-Small warehouse.
+Use `DBT_TESTER.SHUBHAM.MART_MONTHLY_SALES` for the DEV result. The new layout uses its own DCM project objects. If an earlier version was deployed under `DCM_TPCH.DEV_PROJECTS` or `DCM_TPCH.PROD_PROJECTS`, that deployment stays separate.
 
-## Normal development and deployment
+## Code releases and data refreshes
 
-- **Open or update a PR.** GitHub executes the model queries against an in-memory fixture. The test covers both target configurations, grain, the order-to-line rollup, missing order lines, segmentation and pricing. This job uses no Snowflake credential.
-- **Merge into main.** GitHub reruns the tests, authenticates as the scoped Snowflake service user, plans the exact merged revision and blocks DROP operations. DCM deploys the definitions for `PROD` and Snowflake runs the data checks for unique orders and customers, relationships and mart reconciliation. The workflow also supports an explicit retry from `main`. A smoke test failure fails the workflow after deployment. A revert merged into `main` can restore a prior definition when its plan passes.
-- **Change the raw data.** Snowflake refreshes the graph independently of GitHub. The mart has a one-hour freshness target. Its dependencies use `DOWNSTREAM`, so they refresh as part of meeting the mart's target. A target lag is a freshness goal, so observe actual refresh results in Snowsight. Source ingestion and the one-time setup scripts are outside DCM.
+GitHub runs fixture tests on PRs. A merge to `main` reruns the tests, plans the merged revision as the scoped service user, blocks DROP operations, deploys the PROD definitions, and checks the fact, dimension and mart in Snowflake.
 
-The one-time scripts create demo account objects and consume warehouse compute to seed the sources. The warehouse suspends after 60 seconds idle.
+Snowflake refreshes the dynamic table graph when the raw snapshot changes. The mart has a one-hour freshness target. Its dependencies use `DOWNSTREAM`, so they refresh to meet the mart's target. The demo snapshot is static until updated in the local raw tables.
