@@ -42,7 +42,7 @@ jobs:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
       SNOWFLAKE_USER: DCM_TPCH_GITHUB
       SNOWFLAKE_ROLE: DCM_TPCH_CI
-      SNOWFLAKE_WAREHOUSE: DCM_TPCH_WH
+      SNOWFLAKE_WAREHOUSE: COMPUTE_WH
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
@@ -68,4 +68,4 @@ jobs:
           snow dcm deploy --target PROD --alias "$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -x
 
           snow sql --filename tests/smoke.sql --enable-templating JINJA \
-            -D layer=PROD -x
+            -D raw_schema=DCM_TPCH.RAW -D gold_schema=PROD_GOLD.SALES -D mart_schema=PROD_MART.SALES -x
