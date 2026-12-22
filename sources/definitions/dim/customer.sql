@@ -1,4 +1,4 @@
-DEFINE DYNAMIC TABLE {{ database }}.{{ layer }}_DIM.DIM_CUSTOMER
+DEFINE DYNAMIC TABLE {{ gold_schema }}.DIM_CUSTOMER
     TARGET_LAG = DOWNSTREAM
     WAREHOUSE = {{ refresh_warehouse }}
     REFRESH_MODE = INCREMENTAL
@@ -7,6 +7,6 @@ DEFINE DYNAMIC TABLE {{ database }}.{{ layer }}_DIM.DIM_CUSTOMER
 AS
 SELECT customer.CUSTOMER_ID, customer.CUSTOMER_NAME, customer.MARKET_SEGMENT,
     nation.NATION_NAME
-FROM {{ database }}.{{ layer }}_STAGING.STG_CUSTOMER AS customer
-LEFT JOIN {{ database }}.{{ layer }}_STAGING.STG_NATION AS nation
+FROM {{ silver_schema }}.STG_CUSTOMER AS customer
+LEFT JOIN {{ silver_schema }}.STG_NATION AS nation
     ON customer.NATION_ID = nation.NATION_ID;

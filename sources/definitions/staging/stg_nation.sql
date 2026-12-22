@@ -1,0 +1,9 @@
+DEFINE DYNAMIC TABLE {{ silver_schema }}.STG_NATION
+    TARGET_LAG = DOWNSTREAM
+    WAREHOUSE = {{ refresh_warehouse }}
+    REFRESH_MODE = INCREMENTAL
+    INITIALIZE = ON_CREATE
+    COMMENT = 'One row per source nation'
+AS
+SELECT N_NATIONKEY AS NATION_ID, TRIM(N_NAME) AS NATION_NAME
+FROM {{ bronze_schema }}.BRONZE_NATION;

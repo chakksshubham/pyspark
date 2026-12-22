@@ -1,4 +1,4 @@
-DEFINE DYNAMIC TABLE {{ database }}.{{ layer }}_MART.MART_MONTHLY_SALES
+DEFINE DYNAMIC TABLE {{ mart_schema }}.MART_MONTHLY_SALES
     TARGET_LAG = '{{ mart_target_lag }}'
     WAREHOUSE = {{ refresh_warehouse }}
     REFRESH_MODE = INCREMENTAL
@@ -15,7 +15,7 @@ SELECT CAST(DATE_TRUNC('MONTH', orders.ORDER_DATE) AS DATE) AS ORDER_MONTH,
     SUM(orders.DISCOUNT_AMOUNT) AS DISCOUNT_AMOUNT,
     SUM(orders.NET_SALES) AS NET_SALES,
     SUM(orders.TAX_AMOUNT) AS TAX_AMOUNT
-FROM {{ database }}.{{ layer }}_FACT.FCT_ORDERS AS orders
-INNER JOIN {{ database }}.{{ layer }}_DIM.DIM_CUSTOMER AS customer
+FROM {{ gold_schema }}.FCT_ORDERS AS orders
+INNER JOIN {{ gold_schema }}.DIM_CUSTOMER AS customer
     ON orders.CUSTOMER_ID = customer.CUSTOMER_ID
 GROUP BY 1, 2, 3;
